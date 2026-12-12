@@ -150,6 +150,7 @@ elif [ "$MODE" = "adhoc" ]; then
         CODE_SIGN_IDENTITY="" \
         CODE_SIGN_STYLE=Manual \
         DEVELOPMENT_TEAM="" \
+        OTHER_SWIFT_FLAGS="-Xfrontend -solver-expression-time-threshold -Xfrontend 10000" \
         build
 
     APP=$(find "$OUT/DerivedData/Build/Products" -maxdepth 2 -name "InputConfig.app" -type d | head -1)
