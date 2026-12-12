@@ -1,0 +1,33 @@
+# Builds a usable InputConfig.app without an Apple Developer certificate.
+# Download the zip from the run's Artifacts, unzip it, and open the app.
+# The signature is ad-hoc, so the first open is: right-click the app, Open,
+# or run `xattr -dr com.apple.quarantine /Applications/InputConfig.app`
+# after moving it out of Downloads.
+
+name: macOS app
+
+on:
+  workflow_dispatch:
+  pull_request:
+
+jobs:
+  build:
+    runs-on: macos-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Xcode
+        run: xcodebuild -version
+
+      - name: Build ad-hoc app
+        run: bash scripts/build_and_archive.sh adhoc
+        env:
+          ADHOC_OUT: ${{ github.workspace }}/build/adhoc
+
+      - name: Upload app
+        uses: actions/upload-artifact@v4
+        with:
+          name: InputConfig-macos
+          path: build/adhoc/InputConfig-macos.zip
+          if-no-files-found: error

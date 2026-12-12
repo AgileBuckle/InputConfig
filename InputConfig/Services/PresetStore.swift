@@ -1370,7 +1370,8 @@ class PresetStore: ObservableObject {
             for p in loaded {
                 if let existing = byID[p.id] {
                     if existing.modifiedAt > p.modifiedAt { continue }
-                    if existing.modifiedAt == p.modifiedAt, fileDate(existing) >= fileDate(p) { continue }
+                    if existing.modifiedAt == p.modifiedAt,
+                       fileDate(existing).timeIntervalSince(fileDate(p)) >= 0 { continue }
                 }
                 byID[p.id] = p
             }
