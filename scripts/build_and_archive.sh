@@ -137,8 +137,10 @@ elif [ "$MODE" = "adhoc" ]; then
     echo "=== Building InputConfig (Release, ad-hoc) ==="
     OUT="${ADHOC_OUT:-$HOME/Library/Caches/InputConfigAdhoc}"
     mkdir -p "$OUT"
+    # -derivedDataPath requires -scheme on Xcode 26. The shared scheme is
+    # InputConfig.xcodeproj/xcshareddata/xcschemes/InputConfig.xcscheme.
     xcodebuild -project InputConfig.xcodeproj \
-        -target InputConfig \
+        -scheme InputConfig \
         -configuration Release \
         -destination 'generic/platform=macOS' \
         -skipPackagePluginValidation \
