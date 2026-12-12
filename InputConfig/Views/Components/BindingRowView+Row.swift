@@ -16,68 +16,9 @@ extension BindingRowView {
                                              ("output", binding.outputs.first.map { outputMenuTitle($0) } ?? "")])
         }
         #endif
-        return VStack(alignment: .leading, spacing: 0) {
-            // Primary row
+        return attachRowBehavior(VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: colGap) {
-                // Drag handle, far left so the row reads handle, number, then
-                // the binding itself. This is the only drag source on the
-                // row, so menus and text never start a drag by accident.
-                // A direct drag gesture, not `.onDrag`. An NSItemProvider drag
-                // hands the reorder to AppKit's drag session: the pointer gets
-                // a small snapshot of the handle instead of the row, and every
-                // reorder decision has to round-trip through a DropDelegate,
-                // which is what made dragging feel heavy and detached. The
-                // gesture lets the parent lift the whole row under the pointer
-                // and move it in place.
-                Image(systemName: "line.3.horizontal")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .frame(width: dragWidth, height: 22)
-                    .contentShape(Rectangle())
-                    .overlay(
-                        // An AppKit tracking view, not a SwiftUI DragGesture.
-                        // Two reasons. A SwiftUI gesture is torn down whenever
-                        // the row's body re-runs, so anything that changes the
-                        // row mid-drag - folding its Options away, the list
-                        // reordering - silently cancels the drag and the row
-                        // is left stranded. And SwiftUI reports translation in
-                        // a space that moves with the row we are offsetting,
-                        // which makes the reading feed on its own output and
-                        // the row shake. This view persists across body
-                        // updates and measures against the screen.
-                        RowDragHandle(
-                            onBegan: {
-                                if showAdvanced {
-                                    var t = Transaction()
-                                    t.disablesAnimations = true
-                                    withTransaction(t) { showAdvanced = false }
-                                }
-                            },
-                            onChanged: { onDragChanged?($0) },
-                            onEnded: { onDragEnded?() }
-                        )
-                    )
-                    .help("Drag to reorder")
-                    .accessibilityLabel("Reorder handle")
-                    .accessibilityHint("Drag to reorder, or use Move Up and Move Down")
-                    // Without dragging: a right-click menu (pointer, dwell and
-                    // Voice Control), the arrow keys once focused (keyboard),
-                    // and actions (VoiceOver, Switch Control).
-                    .contextMenu {
-                        Button("Move Up") { onMove?(-1) }
-                        Button("Move Down") { onMove?(1) }
-                        // The macro as the Text pane writes it, for a
-                        // message or a note, without opening the row.
-                        if binding.macroSteps?.isEmpty == false {
-                            Button("Copy macro as text") { copyMacroText() }
-                        }
-                    }
-                    .focusable(onMove != nil)
-                    .onKeyPress(.upArrow) { onMove?(-1); return onMove == nil ? .ignored : .handled }
-                    .onKeyPress(.downArrow) { onMove?(1); return onMove == nil ? .ignored : .handled }
-                    .accessibilityAction(named: "Move Up") { onMove?(-1) }
-                    .accessibilityAction(named: "Move Down") { onMove?(1) }
-
+                rowDragHandle
                 // Row number chip - matches the number shown in the Live
                 // Visualizer popover so users can find the right row when
                 // they click an input on the visualizer.
@@ -93,7 +34,6 @@ extension BindingRowView {
                         )
                         .frame(width: numberColWidth, alignment: .leading)
                 }
-
                 // Non-color firing cue: the green highlight alone isn't
                 // distinguishable with Differentiate Without Color on, so add
                 // a bolt while the row is firing. VoiceOver hears the firing
@@ -105,98 +45,7 @@ extension BindingRowView {
                         .accessibilityHidden(true)
                 }
 
-                // INPUT box: scan + type + index + direction, enclosed so
-                // the row reads as "this input" -> "these outputs".
-                HStack(spacing: gap) {
-                // COL 1: Scan
-                Button("Scan", action: onScan)
-                    .buttonStyle(.solidSecondaryCompact)
-                    .frame(width: scanColWidth, alignment: .center)
-                    .focused($keyboardFocus)
-                    .accessibilityLabel("Scan binding \(displayNumber)")
-                    .accessibilityInputLabels([Text("Scan"), Text("Scan binding \(displayNumber)")])
-                    .accessibilityHint("Press a button, key, or axis on your controller to record this binding")
-
-                // COL 2: Input Type. A lazy Menu (matching KeyCodePicker and
-                // the index picker) instead of Picker: NSPopUpButton-backed
-                // Pickers pre-build every item on row creation, which made
-                // scrolling the binding list hitch as rows materialized.
-                // Grouped so the first decision on every row is no longer an
-                // undifferentiated 11-item list.
-                SearchableMenu(choices: { inputTypeSearchChoices }) {
-                    Section("Controller") {
-                        inputTypeChoice(.button)
-                        inputTypeChoice(.axis)
-                        inputTypeChoice(.hat)
-                        inputTypeChoice(.stickGesture)
-                        inputTypeChoice(.buttonSequence)
-                    }
-                    Section("Touchpad") {
-                        inputTypeChoice(.touchpad)
-                        inputTypeChoice(.touchpadRegion)
-                        inputTypeChoice(.touchpadGesture)
-                    }
-                    // Not offered where it cannot work, but a row already on
-                    // it keeps its own choice in the menu.
-                    if TapTheMac.canOffer || binding.input.type == .chassisTap {
-                        Section("This Mac") {
-                            inputTypeChoice(.chassisTap)
-                        }
-                    }
-                    Section("Motion") {
-                        inputTypeChoice(.motion)
-                    }
-                    Section("Keyboard and mouse") {
-                        inputTypeChoice(.extKey)
-                        inputTypeChoice(.extMouse)
-                        inputTypeChoice(.keySequence)
-                    }
-                    // Stick zones and trigger bands are part of an axis, picked
-                    // in the axis menu; a screen region is its own input.
-                    Section("Screen") {
-                        inputTypeChoice(.cursorRegion)
-                        inputTypeChoice(.screenPixel)
-                        inputTypeChoice(.screenText)
-                    }
-                    Section("Voice") {
-                        inputTypeChoice(.voicePhrase)
-                    }
-                    Section("MIDI") {
-                        inputTypeChoice(.midi)
-                    }
-                } label: {
-                    menuChevronLabel(typeMenuTitle)
-                }
-                .menuStyle(.borderlessButton)
-                .controlSize(.small)
-                .frame(width: typeColWidth, alignment: .leading)
-                .accessibilityLabel("Input type")
-                .accessibilityValue(typeMenuTitle)
-                // Voice Control answers to the word shown first.
-                .accessibilityInputLabels([Text(typeMenuTitle), Text("Input type"),
-                                           Text("Input type \(displayNumber)")])
-
-                // COL 3: Index
-                indexPicker
-                    .frame(width: indexColWidth, alignment: .leading)
-                    .accessibilityLabel(indexPickerAccessibilityLabel)
-                    .accessibilityValue(indexPickerAccessibilityValue)
-                    .accessibilityInputLabels([Text(indexPickerAccessibilityValue), Text(indexPickerAccessibilityLabel)])
-
-                // COL 4: Direction (or empty spacer for Button type)
-                directionPicker
-                    .frame(width: dirColWidth, alignment: .leading)
-                    .accessibilityLabel(directionPickerAccessibilityLabel)
-                    .accessibilityValue(directionPickerAccessibilityValue)
-                    .accessibilityInputLabels([Text(directionPickerAccessibilityValue), Text(directionPickerAccessibilityLabel)])
-
-                }
-                .padding(.horizontal, Self.boxPadH)
-                .padding(.vertical, Self.boxPadV)
-                .accessibilityElement(children: .contain)
-                .accessibilityLabel("Input")
-                .accessibilityValue(isHighlighted ? String(localized: "Firing") : "")
-
+                rowInputBox
                 // Fixed-position arrow right after the input columns. The two
                 // flexible `maxWidth: .infinity` halves that used to center it
                 // forced SwiftUI to renegotiate each row's width with repeated
@@ -204,170 +53,8 @@ extension BindingRowView {
                 // thread solid. Only the output side stays flexible now, so the
                 // row lays out in a single pass.
                 firingArrow
-
-                // OUTPUT box: icon + type + value, with any extra outputs
-                // stacked beneath inside the same box. Row actions sit
-                // outside it at the trailing edge.
-                VStack(alignment: .leading, spacing: 4) {
-                // A macro row's output is its macro: said first, so a row
-                // can be the macro alone, with outputs only if wanted too.
-                // An older row can hold a macro and outputs together: the
-                // macro first, the outputs under it as what else is sent.
-                if macroEditorShown && !binding.outputs.isEmpty {
-                    macroOutputChip
-                    Text("Also sent on the same press:")
-                        .font(.caption)
-                        .foregroundStyle(.hint)
-                        .padding(.leading, 16 + gap)
-                }
-                HStack(spacing: gap) {
-                if binding.outputs.isEmpty && macroEditorShown {
-                    macroOutputLine
-                } else if binding.outputs.isEmpty {
-                    // A row laid out by "every control" waits here for its
-                    // output; picking one creates it with that type's
-                    // defaults, and the normal controls take over.
-                    outputMenu(select: { type in
-                            var action = OutputAction(type: .key, keyCode: 4)
-                            action.type = type
-                            action.fillDefaultsForType()
-                            binding.outputs = [action]
-                        }, selectSystemKind: { kind in
-                            var action = OutputAction(type: .systemAction, keyCode: 4)
-                            action.systemActionKind = kind
-                            binding.outputs = [action]
-                        }, setParameter: { text in
-                            guard !binding.outputs.isEmpty else { return }
-                            binding.outputs[0].text = text
-                        }, setAppAction: { kind, presetID in
-                            var action = OutputAction(type: .appAction)
-                            action.appActionKind = kind
-                            action.targetPresetID = presetID
-                            binding.outputs = [action]
-                        }, setKey: { code in
-                            binding.outputs = [OutputAction(type: .key, keyCode: code)]
-                        }) {
-                        HStack(spacing: 4) {
-                            Image(systemName: "plus.circle")
-                            Text(macroEditorShown ? String(localized: "Also send an output") : String(localized: "Choose an output"))
-                            Image(systemName: "chevron.down")
-                                .font(.system(size: 9, weight: .semibold))
-                        }
-                        .font(.callout)
-                        .foregroundStyle(macroEditorShown ? Color.secondary : Color.accentColor)
-                    }
-                    .menuStyle(.borderlessButton)
-                    .menuIndicator(.hidden)
-                    .controlSize(.small)
-                    .fixedSize()
-                    .accessibilityLabel(macroEditorShown ? "Also send an output" : "Choose an output")
-                }
-                if !binding.outputs.isEmpty {
-                    HStack(spacing: gap) {
-                        outputIconCell(for: binding.outputs[0])
-
-                        outputMenu(select: { firstOutputTypeBinding.wrappedValue = $0 },
-                                   selectSystemKind: { kind in
-                                       guard !binding.outputs.isEmpty else { return }
-                                       binding.outputs[0].type = .systemAction
-                                       binding.outputs[0].systemActionKind = kind
-                                   },
-                                   setParameter: { text in
-                                       guard !binding.outputs.isEmpty else { return }
-                                       binding.outputs[0].text = text
-                                   },
-                                   setAppAction: { kind, presetID in
-                                       guard !binding.outputs.isEmpty else { return }
-                                       binding.outputs[0].type = .appAction
-                                       binding.outputs[0].appActionKind = kind
-                                       // Speed means percent or spot here; a new
-                                       // action starts at its own default.
-                                       binding.outputs[0].speed = nil
-                                       binding.outputs[0].targetPresetID = presetID
-                                   },
-                                   setKey: { code in
-                                       guard !binding.outputs.isEmpty else { return }
-                                       binding.outputs[0].type = .key
-                                       binding.outputs[0].keyCode = code
-                                   },
-                                   keyInShortcut: OutputAction.isShortcut(Array(binding.outputs.dropFirst()))) {
-                            menuChevronLabel(outputMenuTitle(binding.outputs[0]))
-                        }
-                        .menuStyle(.borderlessButton)
-                        .controlSize(.small)
-                        .accessibilityLabel("Output type")
-                        .accessibilityValue(outputMenuTitle(binding.outputs[0]))
-                        .accessibilityInputLabels([Text(outputMenuTitle(binding.outputs[0])), Text("Output type"),
-                                                   Text("Output type \(displayNumber)")])
-                    }
-                    .frame(width: outTypeColWidth, alignment: .leading)
-
-                    // Output value (flexible)
-                    outputValueControls(at: 0)
-
-                    // The last output can go too on a macro row: the macro
-                    // is then the whole row.
-                    if binding.outputs.count > 1 || macroEditorShown {
-                        Button {
-                            if binding.outputs.count > 1 { removeOutput(at: 0) } else { binding.outputs = [] }
-                        } label: {
-                            Image(systemName: "xmark.circle")
-                                .font(.callout)
-                                .foregroundStyle(.secondary)
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("Remove this output")
-                    }
-                }
-                Spacer(minLength: 0)
-                }
-                secondaryOutputRows
-                if !binding.outputs.isEmpty {
-                    Button {
-                        withAnimation(.easeInOut(duration: 0.2)) {
-                            binding.outputs.append(OutputAction(type: .key, keyCode: 4))
-                        }
-                    } label: {
-                        HStack(spacing: 4) {
-                            Image(systemName: "plus.circle")
-                            Text("Add another output")
-                        }
-                        .font(.callout)
-                        .foregroundStyle(Color.accentColor)
-                    }
-                    .buttonStyle(.plain)
-                    .padding(.leading, 16 + gap)
-                    .padding(.top, 2)
-                    .accessibilityLabel("Add output")
-                    .accessibilityInputLabels([Text("Add output"), Text("Add output \(displayNumber)")])
-                }
-                }
-                .padding(.horizontal, Self.boxPadH)
-                .padding(.vertical, Self.boxPadV)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .accessibilityElement(children: .contain)
-                .accessibilityLabel("Output")
-
-                // Actions: copy and delete. Adding an output is a labeled
-                // button under the outputs, not a corner icon.
-                HStack(spacing: 3) {
-                    if let onDuplicate {
-                        CopyIconButton(action: onDuplicate,
-                                       helpText: "Duplicate this binding",
-                                       announcement: nil)
-                            .accessibilityLabel("Duplicate this binding")
-                    }
-
-                    Button(action: onRemove) {
-                        Image(systemName: "minus.circle.fill")
-                            .foregroundStyle(.red.opacity(0.7))
-                            .font(.callout)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Remove binding")
-                    .accessibilityInputLabels([Text("Remove binding"), Text("Remove binding \(displayNumber)")])
-                }
-                .frame(width: actionsWidth + 18, alignment: .trailing)
+                rowOutputBox
+                rowActionButtons
             }
 
             // Tap the Mac reads a sensor only some MacBooks have; the row says so.
@@ -436,6 +123,335 @@ extension BindingRowView {
                                                  binding.repeatDelayMs = (binding.repeatDelayMs ?? 100) + 23
                                                  binding.turboRate = (binding.turboRate ?? 10) + 1
                                              }))
+        )
+    }
+
+
+    private var rowDragHandle: some View {
+        // Drag handle, far left so the row reads handle, number, then
+        // the binding itself. This is the only drag source on the
+        // row, so menus and text never start a drag by accident.
+        // A direct drag gesture, not `.onDrag`. An NSItemProvider drag
+        // hands the reorder to AppKit's drag session: the pointer gets
+        // a small snapshot of the handle instead of the row, and every
+        // reorder decision has to round-trip through a DropDelegate,
+        // which is what made dragging feel heavy and detached. The
+        // gesture lets the parent lift the whole row under the pointer
+        // and move it in place.
+        Image(systemName: "line.3.horizontal")
+            .font(.callout)
+            .foregroundStyle(.secondary)
+            .frame(width: dragWidth, height: 22)
+            .contentShape(Rectangle())
+            .overlay(
+                // An AppKit tracking view, not a SwiftUI DragGesture.
+                // Two reasons. A SwiftUI gesture is torn down whenever
+                // the row's body re-runs, so anything that changes the
+                // row mid-drag - folding its Options away, the list
+                // reordering - silently cancels the drag and the row
+                // is left stranded. And SwiftUI reports translation in
+                // a space that moves with the row we are offsetting,
+                // which makes the reading feed on its own output and
+                // the row shake. This view persists across body
+                // updates and measures against the screen.
+                RowDragHandle(
+                    onBegan: {
+                        if showAdvanced {
+                            var t = Transaction()
+                            t.disablesAnimations = true
+                            withTransaction(t) { showAdvanced = false }
+                        }
+                    },
+                    onChanged: { onDragChanged?($0) },
+                    onEnded: { onDragEnded?() }
+                )
+            )
+            .help("Drag to reorder")
+            .accessibilityLabel("Reorder handle")
+            .accessibilityHint("Drag to reorder, or use Move Up and Move Down")
+            // Without dragging: a right-click menu (pointer, dwell and
+            // Voice Control), the arrow keys once focused (keyboard),
+            // and actions (VoiceOver, Switch Control).
+            .contextMenu {
+                Button("Move Up") { onMove?(-1) }
+                Button("Move Down") { onMove?(1) }
+                // The macro as the Text pane writes it, for a
+                // message or a note, without opening the row.
+                if binding.macroSteps?.isEmpty == false {
+                    Button("Copy macro as text") { copyMacroText() }
+                }
+            }
+            .focusable(onMove != nil)
+            .onKeyPress(.upArrow) { onMove?(-1); return onMove == nil ? .ignored : .handled }
+            .onKeyPress(.downArrow) { onMove?(1); return onMove == nil ? .ignored : .handled }
+            .accessibilityAction(named: "Move Up") { onMove?(-1) }
+            .accessibilityAction(named: "Move Down") { onMove?(1) }
+    }
+
+    private var rowInputBox: some View {
+        // INPUT box: scan + type + index + direction, enclosed so
+        // the row reads as "this input" -> "these outputs".
+        HStack(spacing: gap) {
+        // COL 1: Scan
+        Button("Scan", action: onScan)
+            .buttonStyle(.solidSecondaryCompact)
+            .frame(width: scanColWidth, alignment: .center)
+            .focused($keyboardFocus)
+            .accessibilityLabel("Scan binding \(displayNumber)")
+            .accessibilityInputLabels([Text("Scan"), Text("Scan binding \(displayNumber)")])
+            .accessibilityHint("Press a button, key, or axis on your controller to record this binding")
+
+        // COL 2: Input Type. A lazy Menu (matching KeyCodePicker and
+        // the index picker) instead of Picker: NSPopUpButton-backed
+        // Pickers pre-build every item on row creation, which made
+        // scrolling the binding list hitch as rows materialized.
+        // Grouped so the first decision on every row is no longer an
+        // undifferentiated 11-item list.
+        SearchableMenu(choices: { inputTypeSearchChoices }) {
+            Section("Controller") {
+                inputTypeChoice(.button)
+                inputTypeChoice(.axis)
+                inputTypeChoice(.hat)
+                inputTypeChoice(.stickGesture)
+                inputTypeChoice(.buttonSequence)
+            }
+            Section("Touchpad") {
+                inputTypeChoice(.touchpad)
+                inputTypeChoice(.touchpadRegion)
+                inputTypeChoice(.touchpadGesture)
+            }
+            // Not offered where it cannot work, but a row already on
+            // it keeps its own choice in the menu.
+            if TapTheMac.canOffer || binding.input.type == .chassisTap {
+                Section("This Mac") {
+                    inputTypeChoice(.chassisTap)
+                }
+            }
+            Section("Motion") {
+                inputTypeChoice(.motion)
+            }
+            Section("Keyboard and mouse") {
+                inputTypeChoice(.extKey)
+                inputTypeChoice(.extMouse)
+                inputTypeChoice(.keySequence)
+            }
+            // Stick zones and trigger bands are part of an axis, picked
+            // in the axis menu; a screen region is its own input.
+            Section("Screen") {
+                inputTypeChoice(.cursorRegion)
+                inputTypeChoice(.screenPixel)
+                inputTypeChoice(.screenText)
+            }
+            Section("Voice") {
+                inputTypeChoice(.voicePhrase)
+            }
+            Section("MIDI") {
+                inputTypeChoice(.midi)
+            }
+        } label: {
+            menuChevronLabel(typeMenuTitle)
+        }
+        .menuStyle(.borderlessButton)
+        .controlSize(.small)
+        .frame(width: typeColWidth, alignment: .leading)
+        .accessibilityLabel("Input type")
+        .accessibilityValue(typeMenuTitle)
+        // Voice Control answers to the word shown first.
+        .accessibilityInputLabels([Text(typeMenuTitle), Text("Input type"),
+                                   Text("Input type \(displayNumber)")])
+
+        // COL 3: Index
+        indexPicker
+            .frame(width: indexColWidth, alignment: .leading)
+            .accessibilityLabel(indexPickerAccessibilityLabel)
+            .accessibilityValue(indexPickerAccessibilityValue)
+            .accessibilityInputLabels([Text(indexPickerAccessibilityValue), Text(indexPickerAccessibilityLabel)])
+
+        // COL 4: Direction (or empty spacer for Button type)
+        directionPicker
+            .frame(width: dirColWidth, alignment: .leading)
+            .accessibilityLabel(directionPickerAccessibilityLabel)
+            .accessibilityValue(directionPickerAccessibilityValue)
+            .accessibilityInputLabels([Text(directionPickerAccessibilityValue), Text(directionPickerAccessibilityLabel)])
+
+        }
+        .padding(.horizontal, Self.boxPadH)
+        .padding(.vertical, Self.boxPadV)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Input")
+        .accessibilityValue(isHighlighted ? String(localized: "Firing") : "")
+    }
+
+    private var rowOutputBox: some View {
+        // OUTPUT box: icon + type + value, with any extra outputs
+        // stacked beneath inside the same box. Row actions sit
+        // outside it at the trailing edge.
+        VStack(alignment: .leading, spacing: 4) {
+        // A macro row's output is its macro: said first, so a row
+        // can be the macro alone, with outputs only if wanted too.
+        // An older row can hold a macro and outputs together: the
+        // macro first, the outputs under it as what else is sent.
+        if macroEditorShown && !binding.outputs.isEmpty {
+            macroOutputChip
+            Text("Also sent on the same press:")
+                .font(.caption)
+                .foregroundStyle(.hint)
+                .padding(.leading, 16 + gap)
+        }
+        HStack(spacing: gap) {
+        if binding.outputs.isEmpty && macroEditorShown {
+            macroOutputLine
+        } else if binding.outputs.isEmpty {
+            // A row laid out by "every control" waits here for its
+            // output; picking one creates it with that type's
+            // defaults, and the normal controls take over.
+            outputMenu(select: { type in
+                    var action = OutputAction(type: .key, keyCode: 4)
+                    action.type = type
+                    action.fillDefaultsForType()
+                    binding.outputs = [action]
+                }, selectSystemKind: { kind in
+                    var action = OutputAction(type: .systemAction, keyCode: 4)
+                    action.systemActionKind = kind
+                    binding.outputs = [action]
+                }, setParameter: { text in
+                    guard !binding.outputs.isEmpty else { return }
+                    binding.outputs[0].text = text
+                }, setAppAction: { kind, presetID in
+                    var action = OutputAction(type: .appAction)
+                    action.appActionKind = kind
+                    action.targetPresetID = presetID
+                    binding.outputs = [action]
+                }, setKey: { code in
+                    binding.outputs = [OutputAction(type: .key, keyCode: code)]
+                }) {
+                HStack(spacing: 4) {
+                    Image(systemName: "plus.circle")
+                    Text(macroEditorShown ? String(localized: "Also send an output") : String(localized: "Choose an output"))
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 9, weight: .semibold))
+                }
+                .font(.callout)
+                .foregroundStyle(macroEditorShown ? Color.secondary : Color.accentColor)
+            }
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+            .controlSize(.small)
+            .fixedSize()
+            .accessibilityLabel(macroEditorShown ? "Also send an output" : "Choose an output")
+        }
+        if !binding.outputs.isEmpty {
+            HStack(spacing: gap) {
+                outputIconCell(for: binding.outputs[0])
+
+                outputMenu(select: { firstOutputTypeBinding.wrappedValue = $0 },
+                           selectSystemKind: { kind in
+                               guard !binding.outputs.isEmpty else { return }
+                               binding.outputs[0].type = .systemAction
+                               binding.outputs[0].systemActionKind = kind
+                           },
+                           setParameter: { text in
+                               guard !binding.outputs.isEmpty else { return }
+                               binding.outputs[0].text = text
+                           },
+                           setAppAction: { kind, presetID in
+                               guard !binding.outputs.isEmpty else { return }
+                               binding.outputs[0].type = .appAction
+                               binding.outputs[0].appActionKind = kind
+                               // Speed means percent or spot here; a new
+                               // action starts at its own default.
+                               binding.outputs[0].speed = nil
+                               binding.outputs[0].targetPresetID = presetID
+                           },
+                           setKey: { code in
+                               guard !binding.outputs.isEmpty else { return }
+                               binding.outputs[0].type = .key
+                               binding.outputs[0].keyCode = code
+                           },
+                           keyInShortcut: OutputAction.isShortcut(Array(binding.outputs.dropFirst()))) {
+                    menuChevronLabel(outputMenuTitle(binding.outputs[0]))
+                }
+                .menuStyle(.borderlessButton)
+                .controlSize(.small)
+                .accessibilityLabel("Output type")
+                .accessibilityValue(outputMenuTitle(binding.outputs[0]))
+                .accessibilityInputLabels([Text(outputMenuTitle(binding.outputs[0])), Text("Output type"),
+                                           Text("Output type \(displayNumber)")])
+            }
+            .frame(width: outTypeColWidth, alignment: .leading)
+
+            // Output value (flexible)
+            outputValueControls(at: 0)
+
+            // The last output can go too on a macro row: the macro
+            // is then the whole row.
+            if binding.outputs.count > 1 || macroEditorShown {
+                Button {
+                    if binding.outputs.count > 1 { removeOutput(at: 0) } else { binding.outputs = [] }
+                } label: {
+                    Image(systemName: "xmark.circle")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Remove this output")
+            }
+        }
+        Spacer(minLength: 0)
+        }
+        secondaryOutputRows
+        if !binding.outputs.isEmpty {
+            Button {
+                withAnimation(.easeInOut(duration: 0.2)) {
+                    binding.outputs.append(OutputAction(type: .key, keyCode: 4))
+                }
+            } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: "plus.circle")
+                    Text("Add another output")
+                }
+                .font(.callout)
+                .foregroundStyle(Color.accentColor)
+            }
+            .buttonStyle(.plain)
+            .padding(.leading, 16 + gap)
+            .padding(.top, 2)
+            .accessibilityLabel("Add output")
+            .accessibilityInputLabels([Text("Add output"), Text("Add output \(displayNumber)")])
+        }
+        }
+        .padding(.horizontal, Self.boxPadH)
+        .padding(.vertical, Self.boxPadV)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Output")
+    }
+
+    private var rowActionButtons: some View {
+        // Actions: copy and delete. Adding an output is a labeled
+        // button under the outputs, not a corner icon.
+        HStack(spacing: 3) {
+            if let onDuplicate {
+                CopyIconButton(action: onDuplicate,
+                               helpText: "Duplicate this binding",
+                               announcement: nil)
+                    .accessibilityLabel("Duplicate this binding")
+            }
+
+            Button(action: onRemove) {
+                Image(systemName: "minus.circle.fill")
+                    .foregroundStyle(.red.opacity(0.7))
+                    .font(.callout)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Remove binding")
+            .accessibilityInputLabels([Text("Remove binding"), Text("Remove binding \(displayNumber)")])
+        }
+        .frame(width: actionsWidth + 18, alignment: .trailing)
+    }
+
+    private func attachRowBehavior<V: View>(_ content: V) -> some View {
+        content
         .sheet(isPresented: $showDeadzoneCalibration) {
             DeadzoneCalibrationView(
                 axisIndex: binding.input.type == .stickRegion ? zoneRowAxis : binding.input.index,
@@ -512,6 +528,7 @@ extension BindingRowView {
             if !empty, binding.macroSteps?.isEmpty != false { showMacroEditor = false }
         }
     }
+
 
 
     /// A button or key sequence, which the app does not call a gesture.
