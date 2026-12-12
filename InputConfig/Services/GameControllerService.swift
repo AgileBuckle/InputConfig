@@ -5755,7 +5755,7 @@ class GameControllerService: ObservableObject {
         // array (not a fresh `Array(rawActiveExpiry.keys)` every 30 Hz tick) to
         // avoid mutating-during-iteration UB with zero per-tick allocation.
         scratchExpiredKeys.removeAll(keepingCapacity: true)
-        for (key, date) in rawActiveExpiry where date <= now {
+        for (key, date) in rawActiveExpiry where date.isOnOrBefore(now) {
             scratchExpiredKeys.append(key)
         }
         for key in scratchExpiredKeys {

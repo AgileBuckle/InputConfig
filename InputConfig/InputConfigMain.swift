@@ -2537,7 +2537,9 @@ final class ControllerConnectWatcher {
 
     /// A change arrives only while nothing is holding the listing still.
     nonisolated static func isListening(now: Date, quietUntil: Date, tourPad: Bool, restoreAlertUp: Bool) -> Bool {
-        !tourPad && !restoreAlertUp && now >= quietUntil
+        // Interval, not Date.>=: that operator is the null jump on macOS 27.2
+        // seed 26B5091g (see DateOrder.swift). Same answer, equal dates included.
+        !tourPad && !restoreAlertUp && now.timeIntervalSince(quietUntil) >= 0
     }
 
     /// A pad seen before that comes back: within two minutes (a Bluetooth
@@ -2569,7 +2571,8 @@ final class ControllerConnectWatcher {
     /// preset chosen by hand while they waited stands (the person picked
     /// one inside the game, then left it, and the pad's preset replaced it).
     nonisolated static func releasedArrivals(_ deferred: [String: Date], handChosen: Date?) -> Set<String> {
-        Set(deferred.filter { entry in handChosen.map { $0 <= entry.value } ?? true }.keys)
+        // Same ordering as `<=`, without Foundation's back-deployed Date operator.
+        Set(deferred.filter { entry in handChosen.map { $0.timeIntervalSince(entry.value) <= 0 } ?? true }.keys)
     }
 
     /// Something another watcher did may have freed a waiting arrival.

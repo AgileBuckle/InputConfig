@@ -1,6 +1,10 @@
 #!/bin/bash
 # Build InputConfig with its Steam Controller helper.
-# Usage: scripts/build_and_archive.sh [debug|release|archive|install]
+# Usage: scripts/build_and_archive.sh [debug|release|archive|install|adhoc]
+#
+# adhoc builds a Release .app with no Apple certificate, signs it ad-hoc,
+# and zips it. Set ADHOC_OUT to choose the output directory. This is what
+# GitHub Actions runs (.github/workflows/macos-app.yml).
 
 set -e
 cd "$(dirname "$0")/.."
@@ -126,6 +130,62 @@ elif [ "$MODE" = "install" ]; then
 
     echo "=== Installed: $DEST ==="
     echo "Open: open \"$DEST\""
+elif [ "$MODE" = "adhoc" ]; then
+    # No Apple certificate. The Release helper phase refuses an identity of
+    # "-" and skips itself when signing is off, so the app is signed here,
+    # helper first. --deep would replace the helper's entitlements.
+    echo "=== Building InputConfig (Release, ad-hoc) ==="
+    OUT="${ADHOC_OUT:-$HOME/Library/Caches/InputConfigAdhoc}"
+    mkdir -p "$OUT"
+    # -derivedDataPath requires -scheme on Xcode 26. The shared scheme is
+    # InputConfig.xcodeproj/xcshareddata/xcschemes/InputConfig.xcscheme.
+    # Xcode 26.6 stops the large view bodies on the solver's memory limit
+    # (about 512 MB). The flags are the joined form that frontend accepts.
+    # arm64 only: that is the Mac this build is for, and it keeps the
+    # higher solver limit from compiling two architectures at once.
+    xcodebuild -project InputConfig.xcodeproj \
+        -scheme InputConfig \
+        -configuration Release \
+        -destination 'generic/platform=macOS' \
+        -skipPackagePluginValidation \
+        -derivedDataPath "$OUT/DerivedData" \
+        CODE_SIGNING_ALLOWED=NO \
+        CODE_SIGNING_REQUIRED=NO \
+        CODE_SIGN_IDENTITY="" \
+        CODE_SIGN_STYLE=Manual \
+        DEVELOPMENT_TEAM="" \
+        ARCHS=arm64 \
+        ONLY_ACTIVE_ARCH=YES \
+        OTHER_SWIFT_FLAGS="-Xfrontend -solver-memory-threshold=2147483648 -Xfrontend -solver-scope-threshold=4194304 -Xfrontend -solver-trail-threshold=268435456" \
+        build
+
+    APP=$(find "$OUT/DerivedData/Build/Products" -maxdepth 2 -name "InputConfig.app" -type d | head -1)
+    if [ -z "$APP" ]; then
+        echo "Release build not found under $OUT/DerivedData"
+        exit 1
+    fi
+    HELPER="$APP/Contents/MacOS/SteamControllerHelper"
+    if [ ! -f "$HELPER" ]; then
+        echo "SteamControllerHelper missing from $APP"
+        exit 1
+    fi
+    xattr -cr "$APP" || true
+    /usr/bin/codesign --force --sign - \
+        --entitlements "$STEAM_HELPER_ENTITLEMENTS" \
+        "$HELPER"
+    # InputConfig-AdHoc.entitlements is the app sandbox without the restricted
+    # virtual-HID entitlement, which an ad-hoc signature cannot claim.
+    /usr/bin/codesign --force --sign - \
+        --entitlements "InputConfig/InputConfig-AdHoc.entitlements" \
+        "$APP"
+    /usr/bin/codesign --verify --strict --verbose=2 "$APP"
+    ZIP="$OUT/InputConfig-macos.zip"
+    rm -f "$ZIP"
+    ditto -c -k --keepParent "$APP" "$ZIP"
+    echo "=== Ad-hoc app: $APP ==="
+    echo "=== Zip: $ZIP ==="
+    echo "First launch: right-click the app and choose Open (the signature is ad-hoc, not notarized)."
+    echo "If macOS still blocks it: xattr -dr com.apple.quarantine \"$APP\""
 else
     CONFIG="Debug"
     [ "$MODE" = "release" ] && CONFIG="Release"

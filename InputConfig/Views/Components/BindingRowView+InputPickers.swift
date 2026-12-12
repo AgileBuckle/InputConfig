@@ -603,7 +603,7 @@ extension BindingRowView {
         // events in the first instant are ignored.
         let armedAt = Date().addingTimeInterval(0.15)
         let cancellable = svc.events.sink { event in
-            guard Date() >= armedAt, let (index, dev) = pick(event) else { return }
+            guard Date().isOnOrAfter(armedAt), let (index, dev) = pick(event) else { return }
             DispatchQueue.main.async {
                 binding.input.index = index
                 binding.input.extDeviceID = dev
@@ -625,7 +625,7 @@ extension BindingRowView {
                 // A row binds one key, never a Command combination, so
                 // Command shortcuts keep working while a scan runs.
                 if ev.modifierFlags.contains(.command) { return ev }
-                if ev.type == .keyDown, !ev.isARepeat, Date() >= armedAt {
+                if ev.type == .keyDown, !ev.isARepeat, Date().isOnOrAfter(armedAt) {
                     let hid = ExternalInputDeviceService.inputCode(forVirtualKeyCode: Int(ev.keyCode))
                     let event = ExternalInputDeviceService.Event.keyDown(
                         deviceID: ExternalInputDeviceService.builtInKeyboardID, hidCode: hid)
@@ -645,7 +645,7 @@ extension BindingRowView {
             let types: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown, .otherMouseDown,
                                                 .leftMouseUp, .rightMouseUp, .otherMouseUp]
             Self.activeScanMouseMonitor = NSEvent.addLocalMonitorForEvents(matching: types) { ev in
-                guard Date() >= armedAt else { return ev }
+                guard Date().isOnOrAfter(armedAt) else { return ev }
                 if [.leftMouseDown, .rightMouseDown, .otherMouseDown].contains(ev.type) {
                     let button = ev.type == .leftMouseDown ? 0 : (ev.type == .rightMouseDown ? 1 : ev.buttonNumber)
                     let event = ExternalInputDeviceService.Event.mouseButtonDown(
