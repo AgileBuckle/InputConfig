@@ -1033,7 +1033,7 @@ struct MotionRowPanel: View {
                 if channel == .yawAngle { v = MappingEngine.wrapHalfTurn(v) }
             }
             if v != value { value = v }
-            if let until = zeroFlashUntil, until <= Date() { zeroFlashUntil = nil }
+            if let until = zeroFlashUntil, until.isOnOrBefore(Date()) { zeroFlashUntil = nil }
         }
         .sheet(isPresented: $showCalibration) {
             MotionCalibrationView()

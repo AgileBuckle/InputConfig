@@ -260,7 +260,12 @@ struct ControllerCanvas: View {
     /// The layer this pass looked up (see FrozenLayer), on the copy the
     /// controls are drawn with, so they take their words from it; nil works
     /// each out as before.
-    private var frozen: FrozenLayer? = nil
+    /// A private `var` is a parameter of the memberwise initializer on
+    /// Xcode 26.6, and that makes the initializer private, so another file
+    /// cannot build the canvas. A private `let` of a class is left out, as
+    /// the other private constants are.
+    private final class FrozenSlot { var layer: FrozenLayer? }
+    private let frozenSlot = FrozenSlot()
 
     // A drawing of real hardware: never mirrored for right-to-left languages.
     var body: some View { drawing.environment(\.layoutDirection, .leftToRight) }
@@ -463,12 +468,12 @@ struct ControllerCanvas: View {
 
     /// The crowded pills: the layer's when drawing from one, which skips
     /// building the cache key from every control.
-    private var crowdedNow: Set<String> { frozen?.crowded ?? crowdedPills }
+    private var crowdedNow: Set<String> { frozenSlot.layer?.crowded ?? crowdedPills }
 
     /// The word a symbol button is written with, or nil to draw it as is.
     private func wordFor(_ c: PlacedControl) -> String? {
         // Drawing from a layer: the word it was made with.
-        if let frozen { return frozen.words[c.id] }
+        if let frozen = frozenSlot.layer { return frozen.words[c.id] }
         guard c.kind != .faceButton, let symbol = legend(c).symbol, !Self.keptSymbols.contains(symbol) else { return nil }
         switch symbol {
         case "plus": return "+"
@@ -2187,7 +2192,7 @@ extension ControllerCanvas {
     /// This canvas, drawing from a layer.
     private func withLayer(_ layer: FrozenLayer) -> ControllerCanvas {
         var copy = self
-        copy.frozen = layer
+        copy.frozenSlot.layer = layer
         return copy
     }
 

@@ -555,7 +555,7 @@ final class ExternalInputDeviceService: ObservableObject, @unchecked Sendable {
             }
         }
         let now = Date()
-        for (k, until) in liveUntil where until <= now { liveUntil.removeValue(forKey: k) }
+        for (k, until) in liveUntil where until.isOnOrBefore(now) { liveUntil.removeValue(forKey: k) }
         if liveUntil.count != rawActiveInputs.count || !rawActiveInputs.isSuperset(of: liveUntil.keys) {
             rawActiveInputs = Set(liveUntil.keys)
         }

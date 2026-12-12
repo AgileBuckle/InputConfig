@@ -505,7 +505,7 @@ struct MotionCalibrationView: View {
                 rezeroFlashUntil = Date().addingTimeInterval(2)
                 AccessibilityNotification.Announcement(String(localized: "Motion re-zeroed")).post()
             }
-        } else if let until = rezeroFlashUntil, until <= Date() {
+        } else if let until = rezeroFlashUntil, until.isOnOrBefore(Date()) {
             rezeroFlashUntil = nil
         }
     }

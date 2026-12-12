@@ -3711,7 +3711,7 @@ class PresetStore: ObservableObject {
             // it was deleted before 1.6 first ran on the Mac that made it.
             if !madeBy16 {
                 Self.markTrash(p.id, key: Self.trashBefore16Key)
-            } else if source16Since.map({ snap.deletedAt >= $0 }) ?? true {
+            } else if source16Since.map({ snap.deletedAt.isOnOrAfter($0) }) ?? true {
                 Self.markTrash(p.id, key: Self.trashFrom16Key)
             } else {
                 Self.markTrash(p.id, key: Self.trashBefore16Key)
