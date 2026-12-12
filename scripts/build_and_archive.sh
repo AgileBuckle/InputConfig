@@ -139,6 +139,10 @@ elif [ "$MODE" = "adhoc" ]; then
     mkdir -p "$OUT"
     # -derivedDataPath requires -scheme on Xcode 26. The shared scheme is
     # InputConfig.xcodeproj/xcshareddata/xcschemes/InputConfig.xcscheme.
+    # Xcode 26.6 stops the large view bodies on the solver's memory limit
+    # (about 512 MB). The flags are the joined form that frontend accepts.
+    # arm64 only: that is the Mac this build is for, and it keeps the
+    # higher solver limit from compiling two architectures at once.
     xcodebuild -project InputConfig.xcodeproj \
         -scheme InputConfig \
         -configuration Release \
@@ -150,7 +154,9 @@ elif [ "$MODE" = "adhoc" ]; then
         CODE_SIGN_IDENTITY="" \
         CODE_SIGN_STYLE=Manual \
         DEVELOPMENT_TEAM="" \
-        OTHER_SWIFT_FLAGS="-Xfrontend -solver-expression-time-threshold -Xfrontend 10000" \
+        ARCHS=arm64 \
+        ONLY_ACTIVE_ARCH=YES \
+        OTHER_SWIFT_FLAGS="-Xfrontend -solver-memory-threshold=2147483648 -Xfrontend -solver-scope-threshold=4194304 -Xfrontend -solver-trail-threshold=268435456" \
         build
 
     APP=$(find "$OUT/DerivedData/Build/Products" -maxdepth 2 -name "InputConfig.app" -type d | head -1)
